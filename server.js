@@ -2,13 +2,13 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const rooms = new Map();
 const TIMES = [0, 1, 3, 5, 10, 30], BONUS = [0, 2, 5, 10];
-const MODS = ['jump', 'super', 'portal', 'boom', 'double', 'zebra', 'ghost', 'ice', 'fog', 'swap', 'evolve', 'random', 'loot', 'plus', 'castle', 'titan', 'shrink'];
+const MODS = ['jump', 'super', 'portal', 'boom', 'double', 'zebra', 'ghost', 'ice', 'fog', 'swap', 'evolve', 'random', 'loot', 'plus', 'castle', 'titan', 'shrink', 'wipe', 'duo', 'ufo', 'mines', 'train', 'horse'];
 const other = s => s === 'w' ? 'b' : 'w';
 
 // Whose clock is running right now
 function tick(r) {
   const now = Date.now();
-  if (r.time && r.moves.length && !r.over && !r.flag && !r.result) {
+  if (r.time && r.moves.length > (r.mods.mines ? 2 : 0) && !r.over && !r.flag && !r.result) {
     r.T[r.turn] = Math.max(0, r.T[r.turn] - (now - r.mark));
     if (!r.T[r.turn]) r.flag = r.turn;
   }
@@ -67,9 +67,9 @@ function handle(url, body, res) {
     if (side !== r.turn || !r.tokens.b || finished(r) || body.number !== r.moves.length || !square(body.from) || !square(body.to))
       return send(res, 409, { error: 'Move not accepted.', state: view(r, side) });
     const pre = Array.isArray(body.pre) ? body.pre.filter(square).slice(0, 20) : [];
-    r.moves.push({ from: body.from, to: body.to, swap: !!body.swap, place: !!body.place, pre, promo: ['q', 'r', 'b', 'n'].includes(body.promo) ? body.promo : 'q' });
+    r.moves.push({ from: body.from, to: body.to, swap: !!body.swap, place: !!body.place, mine: !!body.mine, pre, promo: ['q', 'r', 'b', 'n'].includes(body.promo) ? body.promo : 'q' });
     // Bonus time is not given for the extra "place your loot piece" step. A loot grab with "keep" lets the same player act again.
-    if (r.time && !r.placing) r.T[side] += r.inc;
+    if (r.time && !r.placing && r.moves.length > (r.mods.mines ? 2 : 0)) r.T[side] += r.inc;
     r.placing = !!body.keep;
     if (!body.keep) r.turn = other(side);
     r.draw = null;
@@ -116,6 +116,14 @@ http.createServer((req, res) => {
   }
   if (req.method === 'GET' && u.pathname === '/manifest.json') { res.writeHead(200, { 'Content-Type': 'application/manifest+json' }); return res.end(JSON.stringify(MANIFEST)); }
   if (req.method === 'GET' && u.pathname === '/icon.svg') { res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return res.end(ICON); }
+  const PICS = { '/nurl.webp': 'nurl.webp', '/timu.webp': 'timu.webp' };   // piece pictures uploaded next to index.html
+  if (req.method === 'GET' && PICS[u.pathname]) {
+    return fs.readFile(path.join(__dirname, PICS[u.pathname]), (err, data) => {
+      if (err) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'public, max-age=86400' });
+      res.end(data);
+    });
+  }
   if (u.pathname === '/api/ping') return send(res, 200, { chess2: true });
   if (u.pathname === '/api/events') {
     const r = rooms.get(u.searchParams.get('code'));
